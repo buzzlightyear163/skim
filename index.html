@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SKIM — Get paid by today's meta.</title>
+<meta name="description" content="Live radar of fresh Meteora pools ranked by the fees they pay per dollar. Creator fees LP the best pool, and the fees it earns go to $SKIM holders every day.">
+<meta property="og:title" content="SKIM — Get paid by today's meta.">
+<meta property="og:description" content="Live radar of fresh Meteora pools ranked by the fees they pay per dollar. The treasury LPs the best one and pays $SKIM holders daily.">
+<meta property="og:image" content="/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="/og.png">
+<meta name="theme-color" content="#0A1015">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://dlmm.datapi.meteora.ag" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<div class="topbar">
+  <header class="wrap top">
+    <a class="brand" href="#" aria-label="SKIM, back to top">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="10" width="24" height="15" rx="3" fill="#EEF2F3"/><rect x="6" y="2" width="19" height="5" rx="2.5" fill="#3446FF"/><rect x="1" y="2" width="3" height="5" rx="1.5" fill="#3446FF" opacity=".45"/></svg>
+      SKIM
+    </a>
+    <nav class="nav" aria-label="Sections"><a href="#radar">Radar</a><a href="#treasury">Treasury</a><a href="#payouts">Payouts</a><a href="#how">How it works</a></nav>
+    <div class="live" aria-live="polite"><span class="dot" id="dot"></span><span id="upd">Connecting to Meteora…</span></div>
+    <a class="buy" id="buy" href="#" target="_blank" rel="noopener">Buy $SKIM</a>
+  </header>
+</div>
+
+<section class="wrap hero">
+  <div>
+    <h1>Get paid by today's meta.</h1>
+    <p class="lede">SKIM ranks every fresh Meteora pool by what it pays per dollar, live. Creator fees go into the best pool as liquidity, and the fees it earns go to $SKIM holders every day.</p>
+  </div>
+  <p class="scan" id="scan">Scanning Meteora…</p>
+</section>
+
+<div class="wrap bar" id="radar" role="toolbar" aria-label="Radar controls">
+  <div><span class="lbl">Pools from the last</span><span class="seg" id="win"><button data-v="48">48 hours</button><button data-v="72">3 days</button><button data-v="168">7 days</button></span></div>
+  <div><span class="lbl">Rank by</span><span class="seg" id="rank"><button data-v="1h">This hour</button><button data-v="24h">Today</button></span></div>
+  <div><span class="lbl">Skim line</span><span class="seg" id="line"><button data-v="5">5%</button><button data-v="10">10%</button><button data-v="25">25%</button></span></div>
+  <span class="note" id="note">Refreshes every 15 seconds from Meteora.</span>
+</div>
+
+<main class="wrap main">
+  <div class="scroll" tabindex="0" aria-label="Meteora pool radar">
+    <table class="radar">
+      <thead><tr><th scope="col">#</th><th scope="col">Pool</th><th scope="col">Pays this hour</th><th scope="col">Pays today</th><th scope="col">Fee pace</th><th scope="col">Volume 24h</th><th scope="col">Liquidity</th><th scope="col">Price 24h</th><th scope="col">Risk to LP</th><th scope="col"><span hidden>Open</span></th></tr></thead>
+      <tbody class="up" id="up"><tr class="empty"><td colspan="10">Loading pools from Meteora…</td></tr></tbody>
+      <tbody id="cutb"></tbody>
+      <tbody class="dn" id="dn"></tbody>
+    </table>
+  </div>
+
+  <aside class="rail" aria-label="Treasury summary">
+    <section class="card">
+      <h2>Treasury LP</h2>
+      <span class="k">Goes to the best pool that isn't flagged high risk</span>
+      <div class="tgt" id="tgt">–</div>
+      <span class="k" id="tgtwhy"></span>
+      <dl class="kv" id="railkv"></dl>
+      <div class="addr" id="railaddr"></div>
+    </section>
+    <section class="card">
+      <h2>Next payout to holders</h2>
+      <div class="clock" id="clock">--:--:--</div>
+      <span class="k" id="clockk"></span>
+    </section>
+    <section class="card">
+      <h2>How the money moves</h2>
+      <ol class="loop"><li>Creator fees from $SKIM trades land in the treasury.</li><li>The treasury adds them as liquidity to the pool SKIM points at.</li><li>That LP earns a cut of every trade in the pool.</li><li>Once a day the earned fees go out to $SKIM holders.</li></ol>
+    </section>
+  </aside>
+</main>
+
+<section class="wrap sec" id="treasury">
+  <h2>The treasury, live from Meteora</h2>
+  <p class="intro">Everything here is read straight from Meteora for the treasury wallet. Nothing is typed in by hand except the payout log.</p>
+  <div class="stats" id="tstats"></div>
+  <div id="tbody"></div>
+</section>
+
+<section class="wrap sec" id="payouts">
+  <h2>Payouts to holders</h2>
+  <p class="intro">Once a day the fees the LP earned are sent to $SKIM holders, split by how much each wallet holds. Every payout is listed with its transaction.</p>
+  <div id="pbody"></div>
+</section>
+
+<section class="wrap sec" id="how">
+  <h2>How SKIM works</h2>
+  <p class="intro">Meteora pools charge a fee on every trade and pay it to whoever provides liquidity. Fresh meta coins trade so much that a small pool can pay out more than its own size in a day. SKIM finds those pools and puts the treasury in them.</p>
+  <ol class="steps">
+    <li><h3>Scan</h3><p>Every 15 seconds SKIM reads every Meteora DLMM pool holding over $5k and keeps the ones launched in the last 7 days.</p></li>
+    <li><h3>Rank</h3><p>Each pool is ranked by fees earned divided by liquidity. 10% today means $10 in fees for every $100 in the pool over the last 24 hours.</p></li>
+    <li><h3>LP</h3><p>Creator fees go in as liquidity in the best pool that isn't flagged high risk, so the treasury earns a cut of every trade there.</p></li>
+    <li><h3>Pay</h3><p>Every day at the payout time, the fees the LP earned go out to $SKIM holders and land in this page's payout log.</p></li>
+  </ol>
+  <div class="grid2">
+    <div class="card">
+      <h3>How the risk score works</h3>
+      <p class="k" style="margin:0 0 6px">Points add up. Four or more is high risk, two or three is medium. Hover a risk tag in the radar to see every reason.</p>
+      <ul class="rules">
+        <li><span><b>Price down 40% or more</b> in 24 hours</span><span class="pts">2 points</span></li>
+        <li><span><b>Price down 20% or more</b> in 24 hours</span><span class="pts">1 point</span></li>
+        <li><span><b>Token can be frozen</b> by its creator</span><span class="pts">2 points</span></li>
+        <li><span><b>Thin pool</b>, under $10k of liquidity</span><span class="pts">1 point</span></li>
+        <li><span><b>Under 6 hours old</b></span><span class="pts">1 point</span></li>
+        <li><span><b>Under 1,000 holders</b></span><span class="pts">1 point</span></li>
+        <li><span><b>Fees cooling</b>, this hour pays under half the daily pace</span><span class="pts">1 point</span></li>
+      </ul>
+    </div>
+    <div class="honest">
+      <h3>What can go wrong</h3>
+      <p>An LP position holds SOL and the coin. When the coin falls, the pool sells you more of it on the way down, so the LP ends up holding the coin. Fees can outrun that loss, and sometimes they don't.</p>
+      <p>That's why the radar shows price and risk next to every payout number, and why the treasury skips pools flagged high risk even when they pay the most.</p>
+      <p>Percentages here describe the last hour or day. They are not a promise about tomorrow.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="wrap foot">
+  <a class="brand" href="#" aria-label="SKIM, back to top"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="10" width="24" height="15" rx="3" fill="#EEF2F3"/><rect x="6" y="2" width="19" height="5" rx="2.5" fill="#3446FF"/><rect x="1" y="2" width="3" height="5" rx="1.5" fill="#3446FF" opacity=".45"/></svg>SKIM</a>
+  <div class="ca" id="ca" hidden><code id="cav"></code><button type="button" id="cacopy">Copy CA</button></div>
+  <div class="links" id="links"></div>
+  <p class="fine">Pool data comes from Meteora's public API. SKIM is a memecoin with a working tool, not financial advice. Providing liquidity can lose money.</p>
+</footer>
+
+<script src="/config.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
