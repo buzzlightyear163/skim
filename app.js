@@ -88,7 +88,7 @@ async function loadIcons() {
   const need = [...new Set(st.pools.map(p => p.m).filter(m => m && !icons.has(m)))].slice(0, 50);
   if (!need.length) return;
   const list = await getJSON(JUP + need.join(","));
-  (Array.isArray(list) ? list : []).forEach(t => { if (t && t.id) icons.set(t.id, { i: typeof t.icon === "string" && /^https:\/\//.test(t.icon) ? t.icon : "", v: !!t.isVerified }); });
+  (Array.isArray(list) ? list : []).forEach(t => { if (t && t.id) icons.set(t.id, { i: typeof t.icon === "string" && /^(https:\/\/|data:image\/)/.test(t.icon) ? t.icon : "", v: !!t.isVerified }); });
   need.forEach(m => { if (!icons.has(m)) icons.set(m, { i: "", v: false }); });
 }
 async function loadTreasury() {
