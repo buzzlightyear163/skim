@@ -2,7 +2,7 @@
 // Leave a value as "" until you have it. The site hides or explains anything that's missing.
 window.SKIM_CONFIG = {
   // $SKIM contract address (CA) on pump.fun
-  ca: "",
+  ca: "8d9zDGXoASWCmjwWeppNA5QFWo9ztypuf4zPXwJqwwXZ",
 
   // Public address of the SKIM treasury wallet (the one that holds the LP). Never the private key.
   treasury: "",
