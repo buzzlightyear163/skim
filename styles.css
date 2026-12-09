@@ -177,8 +177,8 @@ table{width:100%;border-collapse:collapse}
 .tfoot button{all:unset;cursor:pointer;color:var(--acc2);font-weight:600;font-size:12.5px;margin-left:auto;white-space:nowrap}
 .tfoot button:hover{text-decoration:underline}
 @media(min-width:1420px) and (max-width:1639px){.radar th,.radar td{padding-inline:10px}.radar td:last-child,.radar th:last-child{padding-right:8px}.why{max-width:124px}}
-@media(min-width:1181px) and (max-width:1419px){
-  .main{grid-template-columns:minmax(0,1fr) 300px}
+@media(min-width:1181px) and (max-width:1419px){.main{grid-template-columns:minmax(0,1fr) 300px}}
+@media(min-width:1001px) and (max-width:1419px){
   .radar th:nth-child(6),.radar td:nth-child(6){display:none}
   .pl{display:none}
   .radar th,.radar td{padding-inline:9px}

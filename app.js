@@ -130,7 +130,7 @@ const metaHTML = p => `<div class="meta"><span>${esc(p.q)} pair</span><span>${es
 const CHECK = '<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 4.2l1.6 1.6 3.4-3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function logo(p) {
   const ic = icons.get(p.m);
-  return `<span class="lg" aria-hidden="true">${esc((p.s || "?").slice(0, 1).toUpperCase())}${ic && ic.i ? `<img src="${esc(ic.i)}" alt="" loading="lazy" decoding="async">` : ""}</span>`;
+  return `<span class="lg" aria-hidden="true">${esc((p.s || "?").slice(0, 1).toUpperCase())}${ic && ic.i ? `<img src="${esc(ic.i)}" alt="" decoding="async">` : ""}</span>`;
 }
 const verified = p => { const ic = icons.get(p.m); return ic && ic.v ? `<span class="ver" title="Verified on Jupiter" aria-label="Verified on Jupiter">${CHECK}</span>` : ""; };
 document.addEventListener("error", e => { const t = e.target; if (t && t.tagName === "IMG" && t.parentElement && t.parentElement.classList.contains("lg")) t.remove(); }, true);
