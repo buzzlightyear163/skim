@@ -10,8 +10,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const n = v => { const x = +v; return Number.isFinite(x) ? x : 0; };
 
-const st = { win:72, rank:"24h", line:+C.skimLine || 10, pools:[], scanned:0, at:0, ok:false, fails:0, lastUp:null, tpos:[], thist:[], tok:false };
+const st = { win:168, rank:"24h", line:+C.skimLine || 10, pools:[], scanned:0, at:0, ok:false, fails:0, tpos:[], thist:[], tok:false, cut:true, swap:false };
 const chg = new Map();
+const shown = new Map();
 
 /* ---------- formatting ---------- */
 const usd = v => v >= 1e6 ? "$" + (v/1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v/1e3).toFixed(v >= 1e5 ? 0 : 1) + "k" : "$" + Math.round(v);
@@ -19,6 +20,7 @@ const pct = v => v >= 100 ? v.toFixed(0) + "%" : v >= 10 ? v.toFixed(1) + "%" : 
 const sol = v => (Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(Math.abs(v) >= 1 ? 2 : 3)) + " SOL";
 const short = a => a.length > 12 ? a.slice(0,4) + "…" + a.slice(-4) : a;
 const winTxt = h => h === 168 ? "7 days" : h === 72 ? "3 days" : "48 hours";
+const hms = d => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 /* ---------- data ---------- */
 async function getJSON(url) {
@@ -32,6 +34,7 @@ function mapPool(x) {
   const xs = big(X), ys = big(Y);
   if (xs && ys) return null;
   const base = xs ? Y : X, quote = xs ? X : Y;
+  if (base.holders != null && n(base.holders) < 25) return null;
   return {
     s: base.symbol || "?", q: quote.symbol || "?", lp: x.launchpad || "", a: x.address, c: n(x.created_at),
     tvl: n(x.tvl), v: n(x.volume && x.volume["24h"]), r: WK.map(k => n(x.fee_tvl_ratio && x.fee_tvl_ratio[k])),
@@ -98,79 +101,144 @@ function risk(p) {
   if (rt[5] > 0 && rt[1] < rt[5] * .5) { s += 1; why.push("fees cooling"); }
   return { lvl: s >= 4 ? 2 : s >= 2 ? 1 : 0, why: why[0] || "nothing flagged", all: why.join(", ") || "nothing flagged" };
 }
-function paceTxt(p) { const rt = rates(p); if (!rt[5]) return "no fees yet"; const x = rt[1] / rt[5]; return x >= 1.15 ? "heating up" : x <= .5 ? "cooling off" : "steady"; }
-const heating = p => { const rt = rates(p); return p.r[5] >= 1 && rt[1] >= rt[5] * 1.5; };
+const RISK = ["Low","Medium","High"];
+function pace(p) { const rt = rates(p); if (!rt[5]) return ["No fees", false]; const x = rt[1] / rt[5]; return x >= 1.15 ? ["Heating", true] : x <= .5 ? ["Cooling", false] : ["Steady", false]; }
 function bins(p) {
   const rt = rates(p).slice().reverse(); const m = Math.max(...rt) || 1;
-  return rt.map((v, i) => `<i class="${i === rt.length - 1 ? "now" : ""}" style="height:${Math.max(6, v / m * 100).toFixed(0)}%"></i>`).join("");
+  return rt.map((v, i) => `<i class="${i === rt.length - 1 ? "now" : ""}" style="height:${Math.max(2, Math.round(v / m * 18))}px"></i>`).join("");
 }
 const src = p => p.lp === "pump.fun" ? "pump.fun" : p.lp === "met-dbc" ? "Meteora DBC" : p.lp === "letsbonk.fun" ? "letsbonk" : p.lp === "raydium-launchlab" ? "LaunchLab" : p.lp ? p.lp : "other";
-const ageTxt = h => h < 1 ? "new" : h < 24 ? Math.round(h) + "h old" : Math.round(h / 24) + "d old";
+const ageTxt = h => h < 1 ? "new" : h < 24 ? Math.round(h) + "h" : Math.round(h / 24) + "d";
+const metaHTML = p => `<div class="meta"><span>${esc(p.q)} pair</span><span>${esc(src(p))}</span><span>${ageTxt(ageH(p))} old</span></div>`;
 function view() {
   const list = st.pools.filter(p => ageH(p) <= st.win).sort((a, b) => st.rank === "1h" ? b.r[1] - a.r[1] : b.r[5] - a.r[5]);
   const up = list.filter(p => p.r[5] >= st.line), dn = list.filter(p => p.r[5] < st.line);
   const target = list.filter(p => p.r[5] >= st.line && risk(p).lvl < 2).sort((a, b) => b.r[5] - a.r[5])[0] || null;
   return { list, up, dn, target };
 }
+const lpPools = () => new Set(st.tpos.map(p => p.poolAddress));
+function roles(target) {
+  const m = new Map();
+  lpPools().forEach(a => m.set(a, "lp"));
+  if (target && !m.has(target.a)) m.set(target.a, C.treasury ? "next" : "pick");
+  return m;
+}
+
+/* ---------- hero ---------- */
+function renderHero(v) {
+  $("mScan").textContent = st.scanned ? st.scanned.toLocaleString("en-US") : "–";
+  $("mFresh").textContent = v.list.length;
+  $("mFreshS").textContent = "last " + winTxt(st.win);
+  $("mAbove").textContent = v.up.length;
+  $("mAboveS").textContent = `${st.line}%+ in 24h`;
+  const best = v.list.slice().sort((a, b) => b.r[1] - a.r[1])[0];
+  $("mLead").textContent = best && best.r[1] > 0 ? best.s : "–";
+  $("mLeadS").textContent = best && best.r[1] > 0 ? `${pct(best.r[1])} in 1h` : "no fees this hour";
+  drawDist(v.list);
+}
+let distList = [];
+function drawDist(list) {
+  distList = list;
+  const s = $("dist"); const W = s.clientWidth || 420, H = 64;
+  const lo = -1, hi = Math.log10(300), pad = 6;
+  const x = v => pad + (Math.log10(Math.min(Math.max(v, .1), 300)) - lo) / (hi - lo) * (W - pad * 2);
+  const xl = x(st.line);
+  let g = `<rect x="${xl.toFixed(1)}" y="10" width="${(W - pad - xl).toFixed(1)}" height="30" fill="rgba(91,87,255,.07)"/>`;
+  g += `<line x1="${pad}" x2="${W - pad}" y1="40.5" y2="40.5" stroke="#242C38"/>`;
+  [.1, 1, 10, 100].forEach(t => {
+    const tx = x(t);
+    g += `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="40" y2="44" stroke="#3a4352"/><text x="${tx.toFixed(1)}" y="57" fill="#5D6878" font-family="Martian Mono, monospace" font-size="9.5" text-anchor="${t === .1 ? "start" : "middle"}">${t < 1 ? "0.1%" : t + "%"}</text>`;
+  });
+  list.slice().sort((a, b) => a.r[5] - b.r[5]).forEach(p => {
+    const px = x(p.r[5]).toFixed(1), above = p.r[5] >= st.line;
+    g += `<line x1="${px}" x2="${px}" y1="${above ? 14 : 20}" y2="40" stroke="${above ? "#A9A7FF" : "#5D6878"}" stroke-width="2"><title>${esc(p.s)}/${esc(p.q)}: ${pct(p.r[5])} in 24h</title></line>`;
+  });
+  g += `<line x1="${xl.toFixed(1)}" x2="${xl.toFixed(1)}" y1="4" y2="46" stroke="#5B57FF" stroke-width="2"/>`;
+  const right = xl > W - 120;
+  g += `<text x="${(right ? xl - 7 : xl + 7).toFixed(1)}" y="9" fill="#A9A7FF" font-family="Martian Mono, monospace" font-size="9.5" text-anchor="${right ? "end" : "start"}">skim line ${st.line}%</text>`;
+  s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  s.innerHTML = g;
+}
+const distRO = new ResizeObserver(() => drawDist(distList));
+distRO.observe($("dist"));
 
 /* ---------- radar ---------- */
-const lpPools = () => new Set(st.tpos.map(p => p.poolAddress));
-function row(p, i, mark, fresh) {
-  const k = risk(p), ch = change(p);
-  const tags = (mark.has(p.a) ? `<span class="tag">${lpPools().size ? "Treasury" : "Treasury pick"}</span>` : "") + (heating(p) ? '<span class="tag hot">Heating</span>' : "");
-  return `<tr${fresh ? ' class="flash"' : ""}><td class="rk num">${i + 1}</td>
-<td><div class="pool"><span class="t"><span class="tk">${esc(p.s)}</span>${tags}</span><span class="sub">${esc(p.s)}-${esc(p.q)}, ${esc(src(p))}, ${ageTxt(ageH(p))}</span></div></td>
-<td class="num pay">${pct(p.r[1])}</td><td class="num pay">${pct(p.r[5])}</td>
-<td><span class="bins" aria-hidden="true">${bins(p)}</span><span class="pace">${paceTxt(p)}</span></td>
-<td class="num">${usd(p.v)}</td><td class="num">${usd(p.tvl)}</td>
-<td class="num${ch !== null && ch < 0 ? " neg" : ""}">${ch === null ? "–" : (ch > 0 ? "+" : "") + ch.toFixed(1) + "%"}</td>
-<td title="${esc(k.all)}"><span class="risk r${k.lvl}">${["Low","Medium","High"][k.lvl]}</span><span class="why">${esc(k.why)}</span></td>
-<td><a class="go" href="https://app.meteora.ag/dlmm/${encodeURIComponent(p.a)}" target="_blank" rel="noopener" aria-label="Open ${esc(p.s)} pool on Meteora">Open pool</a></td></tr>`;
+const ICON = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 9.5l5-5M5.5 4.5h4v4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function row(p, i, role) {
+  const k = risk(p), ch = change(p), [pl, hot] = pace(p);
+  const f24 = pct(p.r[5]), f1 = pct(p.r[1]), vol = usd(p.v), liq = usd(p.tvl);
+  const was = shown.get(p.a);
+  const t = key => was && was[key] !== { f24, f1, vol, liq }[key] ? " tk" : "";
+  const out = `<tr class="${role === "lp" ? "tl" : role ? "tp" : ""}"><td class="rk">${i + 1}</td>
+<td><div class="ph"><a class="pn" href="https://app.meteora.ag/dlmm/${encodeURIComponent(p.a)}" target="_blank" rel="noopener">${esc(p.s)}</a>${role === "lp" ? '<span class="tag on">LP active</span>' : role === "next" ? '<span class="tag">Next LP</span>' : role === "pick" ? '<span class="tag">Treasury pick</span>' : ""}</div>${metaHTML(p)}</td>
+<td class="num f24${t("f24")}">${f24}</td><td class="num f1${t("f1")}">${f1}</td>
+<td><span class="pace"><span class="bins${hot ? " hot" : ""}" aria-hidden="true">${bins(p)}</span><span class="pl">${pl}</span></span></td>
+<td class="num v${t("vol")}">${vol}</td><td class="num v${t("liq")}">${liq}</td>
+<td class="num v${ch !== null && ch < 0 ? " neg" : ""}">${ch === null ? "–" : (ch > 0 ? "+" : "") + ch.toFixed(1) + "%"}</td>
+<td title="${esc(k.all)}"><span class="risk r${k.lvl}"><i></i>${RISK[k.lvl]}</span><span class="why">${esc(k.why)}</span></td>
+<td><a class="act" href="https://app.meteora.ag/dlmm/${encodeURIComponent(p.a)}" target="_blank" rel="noopener" aria-label="Open ${esc(p.s)}/${esc(p.q)} on Meteora">${ICON}</a></td></tr>`;
+  shown.set(p.a, { f24, f1, vol, liq });
+  return out;
 }
 function renderRadar() {
   if (!st.ok) return;
-  const { list, up, dn, target } = view();
-  const inLP = lpPools();
-  const mark = inLP.size ? inLP : new Set(target ? [target.a] : []);
-  const upSet = new Set(up.map(p => p.a));
-  const fresh = a => st.lastUp && !st.lastUp.has(a);
-  $("up").innerHTML = up.length ? up.map((p, i) => row(p, i, mark, fresh(p.a))).join("")
-    : `<tr class="empty"><td colspan="10">No fresh pool pays ${st.line}% a day right now. Lower the skim line or widen the window.</td></tr>`;
-  $("cutb").innerHTML = `<tr class="cut"><td colspan="10"><div class="skim">Skim line: ${st.line}% a day. Everything below pays less.</div></td></tr>`;
-  $("dn").innerHTML = dn.length ? dn.slice(0, 15).map((p, i) => row(p, i + up.length, mark, false)).join("")
+  const v = view();
+  const { list, up, dn, target } = v;
+  const rl = roles(target);
+  $("up").innerHTML = up.length ? up.map((p, i) => row(p, i, rl.get(p.a))).join("")
+    : `<tr class="empty"><td colspan="10">No pool launched in the last ${winTxt(st.win)} paid ${st.line}% or more over 24h. Lower the line or widen the window.</td></tr>`;
+  $("cutb").innerHTML = `<tr class="cut"><td colspan="10"><div class="sl${st.cut ? " cut" : ""}"><span class="slt">Skim line <b>${st.line}%</b> fees/TVL in 24h</span><span class="sln">${up.length} above, ${dn.length} below</span></div></td></tr>`;
+  st.cut = false;
+  $("dn").innerHTML = dn.length ? dn.slice(0, 20).map((p, i) => row(p, i + up.length, rl.get(p.a))).join("")
     : `<tr class="empty"><td colspan="10">Nothing below the line in this window.</td></tr>`;
-  st.lastUp = upSet;
-  const best = list.slice().sort((a, b) => b.r[1] - a.r[1])[0];
-  $("scan").innerHTML = `Scanned <b>${st.scanned.toLocaleString("en-US")}</b> Meteora pools holding over $5k. <b>${list.length}</b> launched in the last ${winTxt(st.win)}, and <b class="u">${up.length}</b> pay more than ${st.line}% a day.` +
-    (best && best.r[1] > 0 ? ` Fastest this hour: <b>${esc(best.s)}</b> at ${pct(best.r[1])}.` : "");
-  renderRail(target);
+  $("tcount").textContent = `${list.length} pools, last ${winTxt(st.win)}`;
+  const foot = `<p>Fees/TVL is what a pool paid its liquidity providers over the window, divided by its liquidity. It is past pool data, not a return on $SKIM.</p>`;
+  $("tfoot").innerHTML = foot + (st.win < 168 && list.length < 6 ? `<button type="button" id="wider">Only ${list.length} launched in the last ${winTxt(st.win)}. Show 7 days</button>` : "");
+  const w = $("wider"); if (w) w.addEventListener("click", () => setVal("win", 168));
+  if (st.swap) { const t = $("radarT"); t.classList.remove("swap"); void t.offsetWidth; t.classList.add("swap"); st.swap = false; }
+  renderHero(v);
+  renderSide(target);
 }
 
-/* ---------- treasury ---------- */
+/* ---------- treasury module ---------- */
 const sum = (arr, f) => arr.reduce((t, x) => t + n(f(x)), 0);
 const paid = () => sum(C.payouts || [], p => p.sol);
-function renderRail(target) {
-  const kv = $("railkv"), addr = $("railaddr");
-  const tgtTxt = target ? `${target.s}-${target.q}` : "Holding SOL";
-  const tgtWhy = target ? `Pays ${pct(target.r[5])} today, ${["low","medium"][risk(target).lvl]} risk` : "No pool clears the line without high risk right now";
-  if (C.treasury && st.tok && st.tpos.length) {
-    const top = st.tpos.slice().sort((a, b) => n(b.balances) - n(a.balances))[0];
-    $("tgt").textContent = `${top.tokenX}-${top.tokenY}`;
-    $("tgtwhy").textContent = target ? `Next creator fees go to ${tgtTxt}` : tgtWhy;
-    const inRange = st.tpos.every(p => !p.outOfRange);
-    kv.innerHTML = `<dt>In the LP now</dt><dd>${sol(sum(st.tpos, p => p.balancesSol))}</dd><dt>Fees not yet claimed</dt><dd>${sol(sum(st.tpos, p => p.unclaimedFeesSol))}</dd><dt>In range</dt><dd>${inRange ? "Yes" : "Partly out"}</dd><dt>Paid to holders so far</dt><dd>${sol(paid())}</dd>`;
-  } else {
-    $("tgt").textContent = tgtTxt;
-    $("tgtwhy").textContent = tgtWhy;
-    kv.innerHTML = C.treasury
-      ? `<dt>Status</dt><dd>Opening first LP</dd><dt>Paid to holders so far</dt><dd>${sol(paid())}</dd>`
-      : `<dt>Status</dt><dd>Opens at launch</dd>`;
-  }
-  addr.innerHTML = C.treasury
-    ? `Treasury wallet: <a href="https://solscan.io/account/${encodeURIComponent(C.treasury)}" target="_blank" rel="noopener">${esc(short(C.treasury))}</a>`
-    : "The treasury wallet is published at launch.";
+function duo(p) {
+  if (!p) return "";
+  const k = risk(p);
+  return `<div class="tb duo"><div><span class="lab">Fees/TVL 24h</span><span class="big u">${pct(p.r[5])}</span><span class="sm">the pool's last 24h</span></div><div><span class="lab">Risk to LP</span><span class="big r${k.lvl}">${RISK[k.lvl]}</span><span class="sm">${esc(k.why)}</span></div></div>`;
 }
+function renderSide(target) {
+  const active = !!(C.treasury && st.tok && st.tpos.length);
+  const chip = active ? '<span class="st live">LP active</span>' : C.treasury ? '<span class="st">Waiting to deploy</span>' : '<span class="st">Pre-launch</span>';
+  let h = `<div class="tb tre-h"><h2>Treasury</h2>${chip}</div>`;
+  if (active) {
+    const top = st.tpos.slice().sort((a, b) => n(b.balances) - n(a.balances))[0];
+    const rp = st.pools.find(p => p.a === top.poolAddress);
+    h += `<div class="tb"><span class="lab">Active position</span><span class="tn">${esc(top.tokenX)}/${esc(top.tokenY)}</span>${rp ? metaHTML(rp) : ""}</div>`;
+    h += duo(rp);
+    const inRange = st.tpos.every(p => !p.outOfRange);
+    h += `<div class="tb"><span class="lab">Position</span><dl class="kv"><dt>In the LP</dt><dd>${sol(sum(st.tpos, p => p.balancesSol))}</dd><dt>Fees not yet claimed</dt><dd>${sol(sum(st.tpos, p => p.unclaimedFeesSol))}</dd><dt>Range</dt><dd>${inRange ? "In range" : "Partly out of range"}</dd><dt>Paid to holders</dt><dd>${sol(paid())}</dd></dl>` +
+      (target && target.a !== top.poolAddress ? `<p class="pos">Next creator fees go to ${esc(target.s)}/${esc(target.q)}.</p>` : "") + `</div>`;
+  } else if (target) {
+    h += `<div class="tb"><span class="lab">${C.treasury ? "Next LP" : "Treasury pick"}</span><span class="tn">${esc(target.s)}/${esc(target.q)}</span>${metaHTML(target)}</div>`;
+    h += duo(target);
+    h += `<div class="tb"><span class="lab">Position</span><p class="pos">${C.treasury ? "The treasury wallet is live with no open LP yet. The next creator fees go into this pool." : "No liquidity deployed yet. The first LP opens at launch, in the pick shown here."}</p></div>`;
+  } else {
+    h += `<div class="tb"><span class="lab">${C.treasury ? "Next LP" : "Treasury pick"}</span><span class="tn">Holding SOL</span></div>`;
+    h += `<div class="tb"><span class="lab">Position</span><p class="pos">No fresh pool clears the ${st.line}% line without a high risk flag right now, so nothing would be deployed.</p></div>`;
+  }
+  $("treDyn").innerHTML = h;
+  const fl = (id, txt, on) => { const li = $(id); li.querySelector(".mono").textContent = txt; li.classList.toggle("fa", on); };
+  fl("flowT", C.treasury ? "wallet " + short(C.treasury) : "wallet published at launch", !!C.treasury);
+  const top = active ? st.tpos.slice().sort((a, b) => n(b.balances) - n(a.balances))[0] : null;
+  fl("flowL", top ? `DLMM position in ${top.tokenX}/${top.tokenY}` : target ? `${C.treasury ? "next" : "pick"}: ${target.s}/${target.q}` : "waiting for a pool to clear the line", active);
+  $("flowP").parentElement.classList.toggle("fa", paid() > 0);
+}
+
+/* ---------- treasury and payout sections ---------- */
 function renderTreasury() {
+  if (!$("tstats")) return;
   const hasW = !!C.treasury;
   const live = sum(st.tpos, p => p.balancesSol), unclaimed = sum(st.tpos, p => p.unclaimedFeesSol);
   const claimed = sum(st.thist, p => p.totalFeeSol);
@@ -181,42 +249,34 @@ function renderTreasury() {
     `<div class="stat"><span class="k">Fees not yet claimed</span><span class="v">${d(unclaimed)}</span></div>` +
     `<div class="stat"><span class="k">Paid to holders</span><span class="v">${sol(paid())}</span></div>`;
   let html = "";
-  if (!hasW) {
-    html = `<div class="state"><b>The treasury goes live at launch.</b> On day one the first LP opens in the best pool the radar shows, and this section starts reading it straight from Meteora.</div>`;
-  } else if (!st.tok) {
-    html = `<div class="state">Reading the treasury from Meteora…</div>`;
-  } else if (!st.tpos.length) {
-    html = `<div class="state"><b>No open LP right now.</b> The treasury is waiting to put creator fees into the next pool the radar picks.</div>`;
-  } else {
-    html = `<div class="scroll" style="margin-top:18px"><table class="plist"><thead><tr><th scope="col">Pool</th><th scope="col">In the LP</th><th scope="col">Fees not yet claimed</th><th scope="col">Fees claimed</th><th scope="col">Profit and loss</th><th scope="col">Range</th><th scope="col"><span hidden>Open</span></th></tr></thead><tbody>` +
-      st.tpos.map(p => {
-        const h = st.thist.find(x => x.poolAddress === p.poolAddress);
-        const pnl = n(p.pnlSol);
-        return `<tr><td><span class="tk">${esc(p.tokenX)}-${esc(p.tokenY)}</span></td><td class="num">${sol(n(p.balancesSol))}</td><td class="num">${sol(n(p.unclaimedFeesSol))}</td><td class="num">${h ? sol(n(h.totalFeeSol)) : "–"}</td><td class="num${pnl < 0 ? " neg" : ""}">${(pnl > 0 ? "+" : "") + sol(pnl)}</td><td>${p.outOfRange ? "Out of range" : "In range"}</td><td><a class="go" href="https://app.meteora.ag/dlmm/${encodeURIComponent(p.poolAddress)}" target="_blank" rel="noopener">Open pool</a></td></tr>`;
-      }).join("") + `</tbody></table></div>`;
-  }
+  if (!hasW) html = `<div class="state"><b>The treasury goes live at launch.</b> On day one the first LP opens in the pool the radar picks, and this section starts reading it straight from Meteora.</div>`;
+  else if (!st.tok) html = `<div class="state">Reading the treasury from Meteora…</div>`;
+  else if (!st.tpos.length) html = `<div class="state"><b>No open LP right now.</b> The treasury is waiting to put creator fees into the next pool the radar picks.</div>`;
+  else html = `<div class="ledger scroll"><table class="plist"><thead><tr><th scope="col">Pool</th><th scope="col">In the LP</th><th scope="col">Fees not yet claimed</th><th scope="col">Fees claimed</th><th scope="col">Profit and loss</th><th scope="col">Range</th><th scope="col"><span hidden>Open</span></th></tr></thead><tbody>` +
+    st.tpos.map(p => {
+      const h = st.thist.find(x => x.poolAddress === p.poolAddress), pnl = n(p.pnlSol);
+      return `<tr><td><span class="pn">${esc(p.tokenX)}/${esc(p.tokenY)}</span></td><td class="num">${sol(n(p.balancesSol))}</td><td class="num">${sol(n(p.unclaimedFeesSol))}</td><td class="num">${h ? sol(n(h.totalFeeSol)) : "–"}</td><td class="num${pnl < 0 ? " neg" : ""}">${(pnl > 0 ? "+" : "") + sol(pnl)}</td><td>${p.outOfRange ? "Out of range" : "In range"}</td><td><a class="act" href="https://app.meteora.ag/dlmm/${encodeURIComponent(p.poolAddress)}" target="_blank" rel="noopener" aria-label="Open on Meteora">${ICON}</a></td></tr>`;
+    }).join("") + `</tbody></table></div>`;
   $("tbody").innerHTML = html;
 }
 function renderPayouts() {
+  if (!$("pbody")) return;
   const list = (C.payouts || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  if (!list.length) {
-    $("pbody").innerHTML = `<div class="state"><b>The first payout lands within 24 hours of launch.</b> Each one shows up here with the amount, how many holders it reached and its transaction.</div>`;
-    return;
-  }
+  if (!list.length) { $("pbody").innerHTML = `<div class="state"><b>The first payout lands within 24 hours of launch.</b> Each one shows up here with the amount, how many holders it reached and its transaction.</div>`; return; }
   const dt = s => { const [y, m, d] = String(s).split("-").map(Number); return y ? new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : esc(s); };
-  $("pbody").innerHTML = `<div class="scroll" style="margin-top:28px"><table class="plist"><thead><tr><th scope="col">Date</th><th scope="col">Sent to holders</th><th scope="col">Holders paid</th><th scope="col">Transaction</th></tr></thead><tbody>` +
-    list.map(p => `<tr><td>${dt(p.date)}</td><td class="num">${sol(n(p.sol))}</td><td class="num">${p.holders ? n(p.holders).toLocaleString("en-US") : "–"}</td><td>${p.tx ? `<a class="mono" href="https://solscan.io/tx/${encodeURIComponent(p.tx)}" target="_blank" rel="noopener">${esc(short(p.tx))}</a>` : "–"}</td></tr>`).join("") +
-    `</tbody></table></div>`;
+  $("pbody").innerHTML = `<div class="ledger scroll"><table class="plist"><thead><tr><th scope="col">Date</th><th scope="col">Sent to holders</th><th scope="col">Holders paid</th><th scope="col">Transaction</th></tr></thead><tbody>` +
+    list.map(p => `<tr><td>${dt(p.date)}</td><td class="num">${sol(n(p.sol))}</td><td class="num">${p.holders ? n(p.holders).toLocaleString("en-US") : "–"}</td><td>${p.tx ? `<a class="mono" href="https://solscan.io/tx/${encodeURIComponent(p.tx)}" target="_blank" rel="noopener">${esc(short(p.tx))}</a>` : "–"}</td></tr>`).join("") + `</tbody></table></div>`;
 }
 
 /* ---------- status, clock, controls ---------- */
 function renderStatus() {
-  const dot = $("dot"), upd = $("upd"), note = $("note");
-  if (!st.ok && st.fails) { dot.className = "dot off"; upd.textContent = "Meteora isn't answering"; note.textContent = "Can't reach Meteora right now. Retrying every 15 seconds."; note.className = "note warn"; return; }
+  const dots = [$("dot"), $("dot2")];
+  if (!st.ok && st.fails) { dots.forEach(d => d.className = "dot off"); $("upd").textContent = "Reconnecting"; $("intelupd").textContent = "Meteora isn't answering, retrying"; return; }
   if (!st.ok) return;
   const s = Math.round((Date.now() - st.at) / 1000);
-  if (st.fails) { dot.className = "dot off"; upd.textContent = `Last update ${s}s ago`; note.textContent = "Meteora missed the last refresh. Showing the latest data and retrying."; note.className = "note warn"; }
-  else { dot.className = "dot"; upd.textContent = s < 2 ? "Live, just updated" : `Live, updated ${s}s ago`; note.textContent = "Refreshes every 15 seconds from Meteora."; note.className = "note"; }
+  dots.forEach(d => d.className = st.fails ? "dot off" : "dot");
+  $("upd").textContent = st.fails ? `Last data ${s}s ago` : s < 2 ? "Live, just now" : `Live, ${s}s ago`;
+  $("intelupd").textContent = st.fails ? "Missed a refresh, retrying" : "Updated " + hms(new Date(st.at));
 }
 function tick() {
   const f = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Stockholm", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
@@ -228,16 +288,21 @@ function tick() {
   $("clock").textContent = `${z(Math.floor(s / 3600))}:${z(Math.floor(s % 3600 / 60))}:${z(s % 60)}`;
   renderStatus();
 }
+const segs = {};
+function setVal(key, val) {
+  if (st[key] === val) return;
+  st[key] = val;
+  if (segs[key]) segs[key](val);
+  try { localStorage.setItem("skim:" + key, String(val)); } catch (err) {}
+  if (key === "line") st.cut = true;
+  st.swap = true;
+  renderRadar();
+}
 function seg(id, key, num) {
   const el = $(id);
-  const set = v => el.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
-  set(st[key]);
-  el.addEventListener("click", e => {
-    const b = e.target.closest("button"); if (!b) return;
-    st[key] = num ? +b.dataset.v : b.dataset.v; set(st[key]);
-    try { localStorage.setItem("skim:" + key, String(st[key])); } catch (err) {}
-    st.lastUp = null; renderRadar();
-  });
+  const mark = v => el.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
+  segs[key] = mark; mark(st[key]);
+  el.addEventListener("click", e => { const b = e.target.closest("button"); if (b) setVal(key, num ? +b.dataset.v : b.dataset.v); });
 }
 function restore() {
   try {
@@ -252,7 +317,7 @@ function restore() {
 }
 function setupStatic() {
   const buy = $("buy");
-  if (C.ca) {
+  if (C.ca && $("ca")) {
     buy.href = "https://pump.fun/coin/" + encodeURIComponent(C.ca);
     $("ca").hidden = false; $("cav").textContent = C.ca;
     $("cacopy").addEventListener("click", async () => {
@@ -267,17 +332,22 @@ function setupStatic() {
   if (C.ca) links.push(`<a href="https://pump.fun/coin/${encodeURIComponent(C.ca)}" target="_blank" rel="noopener">pump.fun</a>`);
   if (C.treasury) links.push(`<a href="https://solscan.io/account/${encodeURIComponent(C.treasury)}" target="_blank" rel="noopener">Treasury wallet</a>`);
   links.push(`<a href="https://app.meteora.ag" target="_blank" rel="noopener">Meteora</a>`);
-  $("links").innerHTML = links.join("");
-  $("clockk").textContent = `Every day at ${String(Math.round(n(C.payoutHour))).padStart(2, "0")}:00 Stockholm time`;
+  if ($("links")) $("links").innerHTML = links.join("");
+  $("clockk").textContent = `daily, ${String(Math.round(n(C.payoutHour))).padStart(2, "0")}:00 Stockholm time`;
+  const navs = [...document.querySelectorAll(".nav a")];
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) navs.forEach(a => a.classList.toggle("on", a.dataset.s === e.target.id)); }), { rootMargin: "-40% 0px -55% 0px" });
+  ["radar", "treasury", "payouts", "how"].forEach(id => { const el = $(id); if (el) io.observe(el); });
 }
 
 /* ---------- loop ---------- */
 let busy = false;
 async function refresh() {
   if (busy) return; busy = true;
-  try { await loadPools(); renderRadar(); }
+  const f = $("scanfill"); f.classList.remove("run"); void f.offsetWidth; f.classList.add("run");
+  const first = !st.ok;
+  try { await loadPools(); if (first) renderRadar(); }
   catch (e) { st.fails++; }
-  try { await loadChanges(); renderRadar(); } catch (e) {}
+  try { await loadChanges(); } catch (e) {}
   try { await loadTreasury(); } catch (e) {}
   renderTreasury(); renderRadar(); renderStatus();
   busy = false;
